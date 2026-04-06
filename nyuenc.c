@@ -17,7 +17,7 @@ typedef struct {
     int ready;
 } result_t;
 
-#define MAX_TASKS 10000
+#define MAX_TASKS 300000
 
 task_t task_queue[MAX_TASKS];
 result_t results[MAX_TASKS];
@@ -108,9 +108,27 @@ int main(int argc, char *argv[]) {
     unsigned char pending_count;
     int has_pending = 0;
 
-    if (argc < 2) {
-        return 0;
+    int num_threads = 0;
+    int opt;
+
+    while ((opt = getopt(argc, argv, "j:")) != -1) {
+        switch (opt) {
+            case 'j':
+                num_threads = atoi(optarg);
+                if (num_threads <= 0) {
+                    fprintf(stderr, "Invalid number of jobs\n");
+                    exit(1);
+               }
+               break;
+            default:
+                fprintf(stderr, "Usage: %s [-j jobs] file...\n", argv[0]);
+                exit(1);
+        }
     }
+
+    if (optind >= argc) {
+       return 0;
+    } 
 
     for (int i = 0; i < MAX_TASKS; i++) {
         results[i].data = NULL;
@@ -118,20 +136,21 @@ int main(int argc, char *argv[]) {
         results[i].ready = 0;
     }
 
-    int num_threads = 4;
+    if (num_threads == 0) {
+         num_threads = 1;
+    }
+
     pthread_t threads[num_threads];
 
     for (int i = 0; i < num_threads; i++) {
-        pthread_create(&threads[i], NULL, worker, NULL);
-    }
-    
-    (void)argv;
+         pthread_create(&threads[i], NULL, worker, NULL);
+    }    
 
     
 
     
 
-    for (int i = 1; i < argc; i++) {
+    for (int i = optind; i < argc; i++) {
         int fd = open(argv[i], O_RDONLY);
         if (fd < 0) {
             perror("Error opening file");
@@ -154,6 +173,11 @@ int main(int argc, char *argv[]) {
 
             pthread_mutex_lock(&queue_mutex);
 
+            if (task_count >= MAX_TASKS) {
+                fprintf(stderr, "Too many tasks\n");
+                exit(1);
+            }
+
             task_queue[task_count].data = chunk;
             task_queue[task_count].size = bytes;
             task_queue[task_count].index = task_count;
@@ -163,6 +187,11 @@ int main(int argc, char *argv[]) {
             pthread_mutex_unlock(&queue_mutex);
         
     }
+
+        if (bytes < 0) {
+           perror("read");
+           exit(1);
+        }
 
         close(fd);
     }
